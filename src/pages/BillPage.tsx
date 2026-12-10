@@ -4,8 +4,8 @@ import { fetchPublicBill, PublicBillApiError, type PublicBill } from "../lib/pub
 import ChatModal from "../components/ChatModal";
 import AcknowledgmentReceipt from "../components/AcknowledgmentReceipt";
 
-// Altaventures' own TIN, printed on every Bill of Service's "From:" line —
-// given to us as "717-659--00000" (note the double dash); reproduced
+// Altaventures' own TIN, printed on every Bill of Service's "From:" line,
+// given to us as "717-659--00000" (note the double dash). Reproduced
 // verbatim rather than guessed-and-"corrected", since inventing digits on
 // a tax id would be worse than a visibly-odd string. Confirm the real
 // number and fix this constant if it's wrong.
@@ -13,7 +13,7 @@ const ALTAVENTURES_TIN = "717-659--00000";
 
 // GCash is the recommended, primary way to pay; bank transfer is
 // available on request (the operator's own direct instruction,
-// 2026-12-10). There is no payment gateway behind either option — staff
+// 2026-12-10). There is no payment gateway behind either option. Staff
 // confirm the money actually arrived and mark the milestone paid in
 // ClientKeeper, which is what unlocks the Acknowledgment Receipt below.
 const GCASH_NUMBER = "09212836683";
@@ -56,8 +56,8 @@ function GCashCard() {
   };
   return (
     <div className="rounded-xl border border-ink/10 bg-paper-alt p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink/40">How to Pay</p>
-      <p className="mt-2 text-sm text-ink/70">GCash is the fastest way to pay. Bank transfer is available on request — message us for details.</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink/40">Payment Method</p>
+      <p className="mt-2 text-sm text-ink/70">GCash is the fastest way to pay. Bank transfer is available on request. Message us for details.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-white p-3">
         <div>
           <p className="text-xs text-ink/50">GCash Number</p>
@@ -190,54 +190,41 @@ export default function BillPage() {
             </div>
           )}
 
-          {/* Payment Schedule — one row per milestone (collection). A
-              simple bill just shows one row ("Full Payment"); a split
-              bill shows a deposit/balance breakdown. */}
-          <div className="mt-8">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink/40">Payment Schedule</p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg bg-paper-alt p-3">
-                <p className="text-xs text-ink/50">Total Contract</p>
-                <p className="text-sm font-bold text-brand-navy">{formatMoney(bill.totalAmount)}</p>
-              </div>
-              <div className="rounded-lg bg-paper-alt p-3">
-                <p className="text-xs text-ink/50">Previously Paid</p>
-                <p className="text-sm font-bold text-green-700">{formatMoney(bill.amountCollected)}</p>
-              </div>
-              <div className="rounded-lg bg-paper-alt p-3">
-                <p className="text-xs text-ink/50">Outstanding Balance</p>
-                <p className="text-sm font-bold text-brand-navy">{formatMoney(bill.outstandingBalance)}</p>
-              </div>
-            </div>
-
-            <div className="mt-4 space-y-3">
-              {bill.milestones.map((m) => (
-                <div key={m.id} className="rounded-xl border border-ink/10 p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-semibold text-brand-navy">{m.label}</p>
-                      {m.paidAt && <p className="text-xs text-ink/50">Paid {formatDate(m.paidAt)}</p>}
+          {/* Each still-unpaid collection on this bill (in the normal
+              case there's exactly one; a future second payment gets a
+              brand new Bill of Service instead of a schedule on this one,
+              per the operator's own direction, 2026-12-10) gets a plain
+              amount-due figure, the payment method, and its
+              Acknowledgment Receipt box. No "Payment Schedule" framing,
+              no per-item label or status pill. That's deliberately gone. */}
+          <div className="mt-8 space-y-8">
+            {bill.milestones.map((m) => (
+              <div key={m.id}>
+                {m.status === "pending" ? (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold text-ink/60">Total Amount Due Today</p>
+                      <p className="text-xl font-extrabold text-brand-navy">{formatMoney(m.amountDue)}</p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-bold text-brand-navy">{formatMoney(m.amountDue)}</p>
-                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${m.status === "paid" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
-                        {m.status === "paid" ? "Paid" : "Pending"}
-                      </span>
-                    </div>
-                  </div>
+                    {canPay && (
+                      <div className="mt-3">
+                        <GCashCard />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="flex items-center gap-2 text-sm font-semibold text-green-700">
+                    &#10003; Paid{m.paidAt ? ` ${formatDate(m.paidAt)}` : ""}. Thank you!
+                  </p>
+                )}
+                <div className="mt-4">
                   <AcknowledgmentReceipt token={token} milestone={m} />
                 </div>
-              ))}
-            </div>
+              </div>
+            ))}
           </div>
 
           <div className="mt-8">
-            {bill.status === "paid" && (
-              <p className="mb-4 flex items-center gap-2 text-sm font-semibold text-green-700">
-                &#10003; This bill has been paid in full{bill.paidAt ? ` on ${formatDate(bill.paidAt)}` : ""}. Thank you!
-              </p>
-            )}
-
             {bill.status === "expired" && (
               <div>
                 <p className="text-sm text-ink/60">This bill of service has expired. Please message us for a new one.</p>
@@ -263,8 +250,6 @@ export default function BillPage() {
                 </button>
               </div>
             )}
-
-            {canPay && bill.outstandingBalance > 0 && <GCashCard />}
           </div>
         </div>
 
