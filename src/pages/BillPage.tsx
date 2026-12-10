@@ -179,7 +179,7 @@ export default function BillPage() {
             </div>
 
             <div className="mt-3 flex items-center justify-between border-t-2 border-brand-navy pt-3">
-              <p className="text-sm font-bold text-brand-navy">Total Contract Amount</p>
+              <p className="text-sm font-bold text-brand-navy">Total Amount Due</p>
               <p className="text-xl font-extrabold text-brand-navy">{formatMoney(bill.totalAmount)}</p>
             </div>
           </div>
