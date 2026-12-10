@@ -1,9 +1,11 @@
 // Per-milestone Acknowledgment Receipt card on the public Bill of Service
 // page (src/pages/BillPage.tsx). Locked until its milestone is paid, per
 // the operator's own exact required copy for that state (2026-12-10
-// redesign). Once unlocked, fetches the full receipt detail on demand
-// (not eagerly on page load, since most visitors won't click into every
-// milestone) and offers Download PDF, Download PNG, and Send via Email.
+// redesign) — the locked state also previews the three actions (Download
+// PDF, Download PNG, Send via Email) as disabled, so a visitor knows
+// what's coming rather than just seeing a vague "not yet" message.
+// Once unlocked, fetches the full receipt detail on demand (not eagerly
+// on page load, since most visitors won't click into every milestone).
 
 import { useState } from "react";
 import { fetchPublicReceipt, emailPublicReceipt, PublicBillApiError, type PublicBillMilestone } from "../lib/publicBillApi";
@@ -47,10 +49,24 @@ export default function AcknowledgmentReceipt({ token, milestone }: { token: str
 
   if (milestone.status !== "paid" || !milestone.receiptId) {
     return (
-      <div className="mt-2 rounded-lg border border-dashed border-ink/15 bg-paper-alt px-4 py-3">
-        <p className="text-xs text-ink/50">
-          Please settle or pay the amount due above. Upon confirmation, your acknowledgment receipt will show above.
-        </p>
+      <div className="mt-2 space-y-3">
+        <div className="rounded-lg border border-dashed border-ink/15 bg-paper-alt px-4 py-3">
+          <p className="text-xs text-ink/50">
+            Please settle or pay the amount due above. Upon confirmation, your acknowledgment receipt will show below.
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-dashed border-ink/15 px-4 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink/40">
+            <span aria-hidden="true">&#128274;</span>
+            <span>Acknowledgment Receipt (locked)</span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <span className="cursor-not-allowed rounded-full bg-ink/10 px-4 py-1.5 text-xs font-semibold text-ink/40">Download PDF</span>
+            <span className="cursor-not-allowed rounded-full bg-ink/10 px-4 py-1.5 text-xs font-semibold text-ink/40">Download PNG</span>
+            <span className="cursor-not-allowed rounded-full bg-ink/10 px-4 py-1.5 text-xs font-semibold text-ink/40">Send via Email</span>
+          </div>
+        </div>
       </div>
     );
   }
