@@ -3,14 +3,20 @@
 // Deliberately outside functions/api/client/ (whose _middleware.ts
 // requires a session cookie) — a Bill of Service link is sent to people
 // who have never logged in and may never have a Client Hub account at
-// all, so this route (and its sibling checkout.ts) must be reachable with
-// no auth. Returns only what the public invoice page needs to render;
-// never client_id, created_by, or any other internal bookkeeping field.
+// all, so this route (and its sibling [token]/receipts/[receiptId].ts)
+// must be reachable with no auth. Returns only what the public invoice
+// page needs to render; never client_id, created_by, or any other
+// internal bookkeeping field.
 //
 // Lazily flips a `pending` bill to `expired` on read if `expires_at` has
 // passed — no cron job needed for a feature this low-volume, and the
 // public page is the only thing that ever reads a bill's status, so
-// "flip on the read that would show it" is sufficient.
+// "flip on the read that would show it" is sufficient. "Expired" still
+// means something even though payment is now manual, not a gateway
+// checkout [2026-12-10]: it tells the client this specific payment
+// request is stale (staff won't confirm a new payment against it — see
+// clientkeeper's mark-paid.ts), not that any already-issued receipt stops
+// being valid.
 
 interface Env {
   DB?: D1Database;
@@ -31,6 +37,17 @@ interface BillRow {
   status: "pending" | "paid" | "expired" | "cancelled";
   notes: string | null;
   paid_at: string | null;
+}
+
+interface MilestoneRow {
+  id: string;
+  label: string;
+  amount_due: number;
+  sort_order: number;
+  status: "pending" | "paid";
+  paid_at: string | null;
+  receipt_id: string | null;
+  receipt_number: string | null;
 }
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -64,6 +81,18 @@ export const onRequestGet: PagesFunction<Env, "token"> = async ({ env, params })
     .bind(bill.id)
     .all<{ description: string; amount: number }>();
 
+  const milestones = await db
+    .prepare(
+      `SELECT m.id, m.label, m.amount_due, m.sort_order, m.status, m.paid_at, r.id AS receipt_id, r.receipt_number
+       FROM bill_milestones m
+       LEFT JOIN bill_receipts r ON r.milestone_id = m.id AND r.status = 'issued'
+       WHERE m.bill_id = ? ORDER BY m.sort_order ASC`
+    )
+    .bind(bill.id)
+    .all<MilestoneRow>();
+
+  const amountCollected = milestones.results.filter((m) => m.status === "paid").reduce((sum, m) => sum + m.amount_due, 0);
+
   return jsonResponse(200, {
     billNumber: bill.bill_number,
     clientType: bill.client_type,
@@ -73,11 +102,22 @@ export const onRequestGet: PagesFunction<Env, "token"> = async ({ env, params })
     scopeDescription: bill.scope_description,
     currency: bill.currency,
     totalAmount: bill.total_amount,
+    amountCollected,
+    outstandingBalance: bill.total_amount - amountCollected,
     issueDate: bill.issue_date,
     expiresAt: bill.expires_at,
     status,
     notes: bill.notes,
     paidAt: bill.paid_at,
     lineItems: lineItems.results,
+    milestones: milestones.results.map((m) => ({
+      id: m.id,
+      label: m.label,
+      amountDue: m.amount_due,
+      status: m.status,
+      paidAt: m.paid_at,
+      receiptId: m.receipt_id,
+      receiptNumber: m.receipt_number,
+    })),
   });
 };

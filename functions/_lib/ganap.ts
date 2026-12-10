@@ -1,10 +1,12 @@
-// Shared ganap.net checkout helpers, factored out of
+// Shared ganap.net checkout helpers. Originally factored out of
 // functions/api/client/checkout-upsell.ts so the Bill of Service checkout
-// (functions/api/public/bill/[token]/checkout.ts) can reuse the exact same
-// request-signing/response-classification logic. All three checkout call
-// sites in this app now share the single consolidated ganap.net project
-// (GANAP_SECRET/GANAP_PROJECT_UUID — see functions/api/webhooks/ganap.ts
-// for the 2026-09-09 consolidation note).
+// could reuse the same request-signing/response-classification logic;
+// that bill checkout call site was removed 2026-12-10 when Bill of
+// Service moved to manual GCash/bank-transfer payment (see this repo's
+// CLAUDE.md), so checkout-upsell.ts is the one remaining caller now. Kept
+// as its own module regardless, rather than folded back in — the
+// signing/classification logic has no reason to be upsell-specific, and a
+// second real caller could show up again later.
 
 import { hmacSha256Hex } from "./crypto";
 

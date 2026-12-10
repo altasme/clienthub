@@ -369,6 +369,105 @@ CREATE TABLE IF NOT EXISTS bill_line_items (
 
 CREATE INDEX IF NOT EXISTS idx_bill_line_items_bill_id ON bill_line_items(bill_id);
 
+-- Bill of Service payment milestones (collections) — generalizes a bill
+-- from a single lump-sum payment into one or more scheduled collections
+-- (e.g. a deposit + a final balance), per the operator's "Payment Portal &
+-- Acknowledgment Receipt Workflow" spec [2026-12-10]. ganap.net is no
+-- longer used for Bill of Service payments (see CLAUDE.md's "removed
+-- ganap from Bill of Service" section) — a milestone is marked paid by
+-- staff, manually, after the client pays via GCash or bank transfer and
+-- sends proof. Every bill has at least one milestone; a bill created
+-- before this feature existed is backfilled with exactly one milestone
+-- mirroring its own total_amount/status/paid_at (see CLAUDE.md for the
+-- exact backfill SQL to run against an already-deployed database), so
+-- application code never branches between "old flat bills" and "new
+-- milestone bills" — every bill is a milestone bill.
+--
+-- bills.total_amount (the contract total, from bill_line_items) is NOT
+-- recomputed from milestones — it stays the authoritative contract value.
+-- The sum of a bill's milestones' amount_due must always equal
+-- bills.total_amount; the only way to change that after creation is
+-- splitting an existing PENDING milestone into two smaller ones (never
+-- adding net-new money), enforced in functions/api/app/bills/[id]/
+-- milestones.ts. A PAID milestone is final and can never be split or have
+-- its amount changed.
+--
+-- bills.status still only ever takes pending/paid/expired/cancelled —
+-- deliberately NOT adding a "partially_paid" value to that CHECK
+-- constraint, since bills is already live in production and a
+-- CHECK-constraint change needs a full table rebuild (see this file's own
+-- payments.source migration history for how manual and risky that is).
+-- "Partially paid" is a derived state, computed at read time from how
+-- many of a bill's milestones are paid — never stored. bills.status only
+-- flips to 'paid' once every milestone on the bill is paid.
+CREATE TABLE IF NOT EXISTS bill_milestones (
+  id TEXT PRIMARY KEY,
+  bill_id TEXT NOT NULL REFERENCES bills(id),
+  label TEXT NOT NULL,                -- e.g. "Initial Payment", "Final Payment", or "Full Payment" for a single-milestone bill
+  amount_due INTEGER NOT NULL,        -- whole pesos
+  sort_order INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+  payment_method TEXT,                -- 'gcash' | 'bank_transfer' | 'cash' | 'other', set only once paid
+  payment_reference TEXT,             -- GCash ref #, bank ref #, or a free-text note; optional
+  paid_at TEXT,
+  marked_paid_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bill_milestones_bill_id ON bill_milestones(bill_id);
+
+-- Acknowledgment Receipts — a real, separate document from the Bill of
+-- Service (the "Billing Invoice"), per the operator's spec. Deliberately
+-- NOT a BIR Service Invoice: this business has no confirmed BIR invoice
+-- registration/numbering anywhere in this project (the existing
+-- ALTAVENTURES_TIN constant in clienthub's BillPage.tsx is itself flagged
+-- as unverified) — fabricating one would misrepresent a real tax
+-- document, so the public page states plainly that this receipt is not a
+-- BIR-issued Service Invoice.
+--
+-- One receipt per milestone, ever, enforced below by a partial unique
+-- index rather than a plain UNIQUE column, so a VOIDED receipt can
+-- coexist with its reissued replacement (the spec's own "corrections must
+-- be auditable, never silent" requirement — a correction is void +
+-- reissue, never an in-place edit of an issued receipt's financial
+-- fields). Every *_snapshot column is frozen at issuance time, not a live
+-- join to clients/bills — so a receipt already handed to a client can
+-- never silently change if the underlying client record is edited later.
+CREATE TABLE IF NOT EXISTS bill_receipts (
+  id TEXT PRIMARY KEY,
+  receipt_number TEXT NOT NULL UNIQUE,  -- e.g. "ALTAV-AR-2026-001", same {year}/{seq} scheme as bills.bill_number
+  bill_id TEXT NOT NULL REFERENCES bills(id),
+  milestone_id TEXT NOT NULL REFERENCES bill_milestones(id),
+  status TEXT NOT NULL DEFAULT 'issued' CHECK (status IN ('issued', 'voided')),
+  amount INTEGER NOT NULL,              -- whole pesos, this milestone's own amount_due
+  currency TEXT NOT NULL DEFAULT 'PHP',
+  payment_date TEXT NOT NULL,            -- "YYYY-MM-DD", the date the money actually arrived (not necessarily "today")
+  payment_method TEXT NOT NULL,
+  payment_reference TEXT,
+  -- Mirrors bills' own three "who this is for" fields one to one
+  -- (recipient_name covers both an individual's name and a corporate
+  -- client's company name already — see bills.recipient_name's own
+  -- comment — so there's no separate business-name column here either).
+  client_name_snapshot TEXT NOT NULL,
+  client_contact_person_snapshot TEXT,
+  client_tin_snapshot TEXT,
+  bill_number_snapshot TEXT NOT NULL,   -- the Service Invoice this receipt refers back to (bills.bill_number at issuance)
+  project_description_snapshot TEXT,
+  remaining_balance_after INTEGER NOT NULL,  -- bills.total_amount minus every PAID milestone through and including this one
+  issued_by TEXT NOT NULL REFERENCES users(id),
+  issued_at TEXT NOT NULL,
+  voided_at TEXT,
+  voided_by TEXT REFERENCES users(id),
+  void_reason TEXT,
+  supersedes_receipt_id TEXT REFERENCES bill_receipts(id)  -- set on a reissue, pointing at the receipt it corrects
+);
+
+CREATE INDEX IF NOT EXISTS idx_bill_receipts_bill_id ON bill_receipts(bill_id);
+-- At most one ISSUED receipt per milestone at a time (a VOIDED one doesn't
+-- count, so a correction's reissue isn't blocked by its own predecessor).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bill_receipts_one_active_per_milestone ON bill_receipts(milestone_id) WHERE status = 'issued';
+
 -- Real plan/add-on purchase tracking (CLAUDE.md's "Pricing page" section,
 -- 2026-09-07) — replaces the original placeholder shape (id/client_id/
 -- plan/status/started_at/ended_at only). A client can have several active

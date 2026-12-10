@@ -10,6 +10,16 @@ export interface PublicBillLineItem {
   amount: number;
 }
 
+export interface PublicBillMilestone {
+  id: string;
+  label: string;
+  amountDue: number;
+  status: "pending" | "paid";
+  paidAt: string | null;
+  receiptId: string | null;
+  receiptNumber: string | null;
+}
+
 export interface PublicBill {
   billNumber: string;
   clientType: "individual" | "corporate";
@@ -19,12 +29,30 @@ export interface PublicBill {
   scopeDescription: string | null;
   currency: string;
   totalAmount: number;
+  amountCollected: number;
+  outstandingBalance: number;
   issueDate: string;
   expiresAt: string;
   status: "pending" | "paid" | "expired" | "cancelled";
   notes: string | null;
   paidAt: string | null;
   lineItems: PublicBillLineItem[];
+  milestones: PublicBillMilestone[];
+}
+
+export interface PublicReceipt {
+  receiptNumber: string;
+  amount: number;
+  currency: string;
+  paymentDate: string;
+  paymentMethod: string;
+  paymentReference: string | null;
+  clientName: string;
+  clientContactPerson: string | null;
+  billNumber: string;
+  projectDescription: string | null;
+  remainingBalanceAfter: number;
+  issuedAt: string;
 }
 
 export class PublicBillApiError extends Error {
@@ -42,9 +70,19 @@ export async function fetchPublicBill(token: string): Promise<PublicBill> {
   return body as PublicBill;
 }
 
-export async function startBillCheckout(token: string): Promise<{ redirectUrl: string; kind: "url" | "qr-image" | "qr-payload" | "test-placeholder" }> {
-  const res = await fetch(`/api/public/bill/${encodeURIComponent(token)}/checkout`, { method: "POST" });
+export async function fetchPublicReceipt(token: string, receiptId: string): Promise<PublicReceipt> {
+  const res = await fetch(`/api/public/bill/${encodeURIComponent(token)}/receipts/${encodeURIComponent(receiptId)}`);
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new PublicBillApiError(res.status, (body as { error?: string } | null)?.error || `Request failed: ${res.status}`);
-  return body as { redirectUrl: string; kind: "url" | "qr-image" | "qr-payload" | "test-placeholder" };
+  return body as PublicReceipt;
+}
+
+export async function emailPublicReceipt(token: string, receiptId: string, email: string, pdfBase64: string): Promise<void> {
+  const res = await fetch(`/api/public/bill/${encodeURIComponent(token)}/receipts/${encodeURIComponent(receiptId)}/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, pdfBase64 }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new PublicBillApiError(res.status, (body as { error?: string } | null)?.error || `Request failed: ${res.status}`);
 }
