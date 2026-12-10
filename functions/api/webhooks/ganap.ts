@@ -1,9 +1,10 @@
 // Cloudflare Pages Function: POST /api/webhooks/ganap
 //
-// The single ganap.net webhook for the whole ecosystem [consolidated
-// 2026-09-09]. Previously there were two separate ganap.net projects with
-// two separate webhook handlers here (this file for the /foryourbusiness
-// ₱299 project, functions/api/webhooks/internal-upsell.ts for a second
+// The ganap.net webhook for what's left of this ecosystem on ganap
+// [consolidated 2026-09-09; Bill of Service removed from it 2026-12-10].
+// Previously there were two separate ganap.net projects with two separate
+// webhook handlers here (this file for the /foryourbusiness ₱299 project,
+// functions/api/webhooks/internal-upsell.ts for a second
 // alta_internal_upsell project covering Pricing-page upsells and Bill of
 // Service). Collapsed to one project/one secret since ganap's checkout API
 // takes amount/redirects/metadata per request rather than tying them to a
@@ -16,10 +17,21 @@
 // GANAP_INTERNAL_UPSELL_PROJECT_UUID removed from this app's Cloudflare
 // Pages environment variables (they're no longer read anywhere).
 //
-// Routing: every checkout that starts a payment now tags its own kind in
-// `metadata`, so this handler branches on that rather than needing three
+// Bill of Service no longer pays through ganap.net at all [2026-12-10] —
+// see CLAUDE.md's "removed ganap from Bill of Service" section. A bill's
+// milestones are marked paid manually by staff (GCash/bank transfer), so
+// the `metadata.kind === "bill_of_service"` branch and its handler
+// (handleBillOfService) were deleted outright, not left dead. If a
+// webhook delivery ever arrives tagged that way again (e.g. a stale
+// client that cached the old checkout code), it now falls through to
+// handleForYourBusinessSignup below, which will mishandle it — this is
+// accepted as fine, since no code anywhere in this ecosystem starts a
+// ganap checkout with that tag anymore; it's unreachable, not silently
+// wrong for a real caller.
+//
+// Routing: every checkout that starts a payment tags its own kind in
+// `metadata`, so this handler branches on that rather than needing
 // separate webhook URLs:
-//   - metadata.kind === "bill_of_service"          -> bill flow
 //   - metadata.clientId && metadata.itemId present  -> internal-upsell/
 //                                                       catalog-item flow
 //   - neither of the above                          -> /foryourbusiness
@@ -156,45 +168,6 @@ function addInterval(fromIso: string, cycle: "one_time" | "annual" | "monthly"):
   // yearly cadence, same as 'annual' billing — both step forward one year.
   d.setUTCFullYear(d.getUTCFullYear() + 1);
   return d.toISOString();
-}
-
-async function handleBillOfService(db: D1Database, payload: GanapWebhookPayload, rawBody: string): Promise<Response> {
-  const billId = metaString(payload.metadata, "billId");
-  if (!billId) {
-    console.error("ganap webhook (bill_of_service): payload missing billId in metadata, cannot process", rawBody);
-    return new Response("ok", { status: 200 });
-  }
-
-  const bill = await db.prepare(`SELECT id, client_id, status FROM bills WHERE id = ?`).bind(billId).first<{ id: string; client_id: string | null; status: string }>();
-  if (!bill) {
-    console.error(`ganap webhook (bill_of_service): no bill found for billId ${billId}`, rawBody);
-    return new Response("ok", { status: 200 });
-  }
-  if (bill.status === "paid") {
-    console.log(`ganap webhook (bill_of_service): bill ${billId} already marked paid, skipping`);
-    return new Response("ok", { status: 200 });
-  }
-
-  const now = new Date().toISOString();
-  const paymentId = crypto.randomUUID();
-  await db
-    .prepare(
-      `INSERT INTO payments (id, client_id, ganap_reference_number, external_reference, amount, currency, status, source, raw_payload, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'bill_of_service', ?, ?)`
-    )
-    .bind(paymentId, bill.client_id, payload.referenceNumber, payload.externalReference, payload.amount, payload.currency, payload.status, rawBody, now)
-    .run();
-
-  await db.prepare(`UPDATE bills SET status = 'paid', paid_at = ?, payment_id = ?, updated_at = ? WHERE id = ?`).bind(now, paymentId, now, bill.id).run();
-
-  if (bill.client_id) {
-    await db
-      .prepare(`INSERT INTO client_activity (id, client_id, type, description, actor_id, created_at) VALUES (?, ?, 'bill_paid', ?, NULL, ?)`)
-      .bind(crypto.randomUUID(), bill.client_id, `Bill of Service paid (₱${payload.amount})`, now)
-      .run();
-  }
-
-  return new Response("ok", { status: 200 });
 }
 
 async function handleInternalUpsell(
@@ -449,11 +422,12 @@ async function handleForYourBusinessSignup(db: D1Database, payload: GanapWebhook
 }
 
 /**
- * The shared dispatch core, used by both the real webhook below AND the
- * manual reconciliation endpoint (functions/api/public/bill/[token]/
- * reconcile.ts) for a payment whose webhook delivery never arrived —
- * ganap's own Status & Retry API confirms `paid: true` server-to-server,
- * and this applies the exact same DB mutations a real delivery would have,
+ * The shared dispatch core behind the real webhook below. Exported so a
+ * future manual-reconciliation endpoint for the remaining ganap flows
+ * (internal_upsell/foryourbusiness_299) could reuse it the same way the
+ * now-deleted Bill of Service reconcile endpoint once did — ganap's own
+ * Status & Retry API confirms `paid: true` server-to-server, and this
+ * applies the exact same DB mutations a real delivery would have,
  * idempotency check included. Callers are responsible for having already
  * confirmed the transaction is actually paid (this does not re-verify a
  * signature — the reconciliation caller authenticates the status-check
@@ -469,10 +443,6 @@ export async function applyPaidGanapTransaction(db: D1Database, env: Env, payloa
       console.log(`ganap webhook: externalReference ${payload.externalReference} already processed, skipping`);
       return new Response("ok", { status: 200 });
     }
-  }
-
-  if (metaString(payload.metadata, "kind") === "bill_of_service") {
-    return handleBillOfService(db, payload, rawBody);
   }
 
   if (metaString(payload.metadata, "clientId") && metaString(payload.metadata, "itemId")) {

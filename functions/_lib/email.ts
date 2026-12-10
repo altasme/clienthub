@@ -31,7 +31,21 @@ export interface SendEmailEnv {
 
 export async function sendEmail(
   env: SendEmailEnv,
-  { to, subject, html }: { to: string; subject: string; html: string }
+  {
+    to,
+    subject,
+    html,
+    attachments,
+  }: {
+    to: string;
+    subject: string;
+    html: string;
+    // Resend's real attachment shape: base64 `content`, no data: URI
+    // prefix. Added for the Acknowledgment Receipt "Send via Email"
+    // action (CLAUDE.md's "removed ganap from Bill of Service" section) —
+    // every existing caller omits this and is unaffected.
+    attachments?: { filename: string; content: string }[];
+  }
 ): Promise<void> {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -39,7 +53,7 @@ export async function sendEmail(
       Authorization: `Bearer ${env.RESEND_API_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [to], subject, html }),
+    body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [to], subject, html, attachments }),
   });
 
   if (!response.ok) {
