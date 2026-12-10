@@ -1,11 +1,9 @@
 // Per-milestone Acknowledgment Receipt card on the public Bill of Service
-// page (src/pages/BillPage.tsx). Locked ("Your Acknowledgment Receipt
-// will become available once your payment has been successfully
-// confirmed and settled.") until its milestone is paid — per the spec's
-// own exact required copy for that state. Once unlocked, fetches the
-// full receipt detail on demand (not eagerly on page load, since most
-// visitors won't click into every milestone) and offers Download PDF,
-// Download PNG, and Send via Email.
+// page (src/pages/BillPage.tsx). Locked until its milestone is paid, per
+// the operator's own exact required copy for that state (2026-12-10
+// redesign). Once unlocked, fetches the full receipt detail on demand
+// (not eagerly on page load, since most visitors won't click into every
+// milestone) and offers Download PDF, Download PNG, and Send via Email.
 
 import { useState } from "react";
 import { fetchPublicReceipt, emailPublicReceipt, PublicBillApiError, type PublicBillMilestone } from "../lib/publicBillApi";
@@ -51,7 +49,7 @@ export default function AcknowledgmentReceipt({ token, milestone }: { token: str
     return (
       <div className="mt-2 rounded-lg border border-dashed border-ink/15 bg-paper-alt px-4 py-3">
         <p className="text-xs text-ink/50">
-          Your Acknowledgment Receipt will become available once your payment has been successfully confirmed and settled.
+          Please settle or pay the amount due above. Upon confirmation, your acknowledgment receipt will show above.
         </p>
       </div>
     );
@@ -158,7 +156,7 @@ export default function AcknowledgmentReceipt({ token, milestone }: { token: str
     <div className="mt-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
       <button type="button" onClick={handleToggle} className="flex w-full items-center justify-between text-left">
         <span className="text-xs font-semibold text-green-700">
-          &#10003; Acknowledgment Receipt {milestone.receiptNumber} for {formatMoney(milestone.amountDue)} — {open ? "Hide" : "View"}
+          &#10003; Acknowledgment Receipt {milestone.receiptNumber} for {formatMoney(milestone.amountDue)} ({open ? "Hide" : "View"})
         </span>
         <span className="text-xs text-green-700">{open ? "▲" : "▼"}</span>
       </button>
