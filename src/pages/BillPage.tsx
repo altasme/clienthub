@@ -4,12 +4,9 @@ import { fetchPublicBill, PublicBillApiError, type PublicBill } from "../lib/pub
 import ChatModal from "../components/ChatModal";
 import AcknowledgmentReceipt from "../components/AcknowledgmentReceipt";
 
-// Altaventures' own TIN, printed on every Bill of Service's "From:" line,
-// given to us as "717-659--00000" (note the double dash). Reproduced
-// verbatim rather than guessed-and-"corrected", since inventing digits on
-// a tax id would be worse than a visibly-odd string. Confirm the real
-// number and fix this constant if it's wrong.
-const ALTAVENTURES_TIN = "717-659--00000";
+// Altaventures' own TIN, printed on every Bill of Service's "From:" line.
+// Confirmed directly by the operator, 2026-12-10.
+const ALTAVENTURES_TIN = "717-659-007-000";
 
 // GCash is the recommended, primary way to pay; bank transfer is
 // available on request (the operator's own direct instruction,
@@ -154,7 +151,7 @@ export default function BillPage() {
           <div className="mt-6 grid gap-4 border-y border-ink/10 py-5 sm:grid-cols-2">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-ink/40">From</p>
-              <p className="mt-1 text-sm font-semibold text-brand-navy">Altaventures</p>
+              <p className="mt-1 text-sm font-semibold text-brand-navy">Altaventures Business Development Services</p>
               <p className="text-xs text-ink/50">TIN: {ALTAVENTURES_TIN}</p>
             </div>
             <div>
